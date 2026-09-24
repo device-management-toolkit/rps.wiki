@@ -12,7 +12,7 @@ Adds support for synchronizing AMT's clock using `AMT_TimeSynchronizationService
 | Repo | PR | Purpose |
 |---|---|---|
 | `wsman-messages` | #1397 | Adds `EnableLocalTimeSync` WSMAN builder |
-| `rpc-go` | #1560 | Detects LMS availability, reports `lmsAvailable` to RPS |
+| `rpc-go` | #1560 | This PR is closed, no longer needed(Detects LMS availability, reports `lmsAvailable` to RPS) |
 | `rpc-go` | #1562 | Adds remote RPS support to `configure sync-clock` CLI |
 | `rps` | #2912 | Branches sync-time state machine on `lmsAvailable`; adds digest-retry fix |
 
@@ -87,17 +87,8 @@ sequenceDiagram
 - `src/amt/messages.ts`: `TimeSynchronizationService.EnableLocalTimeSync(enable: boolean)` builds the WSMAN XML including the required `<h:Enable>` body parameter (root cause of an earlier `SchemaValidationError` — the parameter was initially missing).
 - Verified against real AMT firmware (16.1.35, 18.1.18, 20.0.5): `ReturnValue: 0`, confirmed via `Get()` showing `LocalTimeSyncEnabled` toggling.
 
-### 2. `rpc-go` — LMS availability detection (PR #1560)
 
-- `internal/rps/executor.go`: `NewExecutor()` sets `lmsAvailable = true` when the LMS TCP probe succeeds; falls back to LME and sets `lmsAvailable = false` on dial failure.
-  - Test seam: package-level `newLMSConnection`/`newLMEConnection` function variables allow injecting fakes to deterministically test both branches without real hardware.
-- `internal/rps/message.go`: `MessagePayload.LMSAvailable bool` (no `omitempty`, always serialized) added alongside the pre-existing `LMSInstalled` field.
-  - **`LMSInstalled`** (older field): whether LMS is installed/detected — used for console/device info.
-  - **`LMSAvailable`** (new field): whether LMS was actually usable for *this* activation — consumed by RPS to pick the sync method.
-- `internal/rps/rps.go`: `ExecuteCommand` reorders so `NewExecutor()` runs before `PrepareInitialMessage()`, ensuring the LMS/LME probe completes before the payload (which reports `lmsAvailable`) is built.
-- Permanent debug log: `sending lmsAvailable=<bool> in initial payload to RPS`.
-
-### 3. `rpc-go` — remote `configure sync-clock` CLI (PR #1562)
+### 2. `rpc-go` — remote `configure sync-clock` CLI (PR #1562)
 
 - `internal/commands/configure/syncclock.go`:
   - Added `-u/--url` flag.
@@ -106,10 +97,13 @@ sequenceDiagram
 - `config.yaml` / `README.md`: documented the new `url` flag and remote invocation example.
 - Tests: request-construction test, remote-success test, remote-RPS-error test — all via the `executeRemoteSyncClock` function-variable seam (no live RPS/network needed).
 
-### 4. `rps` (PR #2912)
+### 3. `rps` (PR #2912)
 
-- `src/models/RCS.Config.ts`: `Payload.lmsAvailable?: boolean`.
-- `src/DataProcessor.ts`: `buildMaintenanceEvent` case `'synctime'` passes through `lmsAvailable: payload.lmsAvailable === true`.
+- `src/models/RCS.Config.ts`: added `Payload.lmsInstalled?: boolean`.
+- `src/DataProcessor.ts`: maps the external payload field to the internal sync event:
+  ```ts
+  lmsAvailable: payload.lmsInstalled === true
+lmsAvailable remains an internal event/state-machine field only.
 - `src/stateMachines/maintenance/syncTime.ts`:
   - `INITIAL.SYNC_TIME` is now a guarded array: `lmsAvailable === true` → `ENABLE_LOCAL_TIME_SYNC`; else → legacy `GET_LOW_ACCURACY_TIME_SYNCH`.
   - **Digest retry fix:** `ENABLE_LOCAL_TIME_SYNC.onError` now routes through the shared `ERROR` state machine (same digest-challenge/retry logic used by the legacy path) instead of going straight to `FAILED`. `NEXT_STATE` gained a guard (`isEnableLocalTimeSync`) to return to `ENABLE_LOCAL_TIME_SYNC` after a successful auth retry.
@@ -121,7 +115,7 @@ sequenceDiagram
 
 **End-to-end, live AMT device, LMS available:**
 ```text
-sending lmsAvailable=true in initial payload to RPS
+sending lmsInstalled=true in initial payload to RPS
 Status: synctime completed successfully
 ```
 RPS log: `INITIAL -> SYNC_TIME`, `WSMAN RESPONSE: HTTP 401` (expected digest challenge) → retry → `synctime completed succesfully` → `DONE`.
@@ -129,7 +123,7 @@ RPS log: `INITIAL -> SYNC_TIME`, `WSMAN RESPONSE: HTTP 401` (expected digest cha
 **LMS unavailable (LME fallback), both local and remote CLI paths:**
 ```text
 LMS dial failed (...); falling back to LME (in-band HECI/APF)
-sending lmsAvailable=false in initial payload to RPS
+sending lmsInstalled=false in initial payload to RPS
 ```
 Confirmed legacy `GetLowAccuracyTimeSynch`/`SetHighAccuracyTimeSynch` flow runs in both cases.
 
@@ -142,13 +136,17 @@ Confirmed legacy `GetLowAccuracyTimeSynch`/`SetHighAccuracyTimeSynch` flow runs 
 - **LMS available:** Remote RPS uses `EnableLocalTimeSync`; local sync uses the legacy `GetLowAccuracyTimeSynch`/`SetHighAccuracyTimeSynch` flow.
 - **LMS unavailable:** Both remote RPS and local sync fall back to the legacy `GetLowAccuracyTimeSynch`/`SetHighAccuracyTimeSynch` flow via LME.
 
+- External payload field (from rpc): `lmsInstalled`
+- Internal RPS event/state field: `lmsAvailable`
+- `lmsInstalled === true`: use `EnableLocalTimeSync`
+- `lmsInstalled === false` or omitted: use legacy synchronization flow
+
 ---
 
 ## Known Gaps / Follow-ups
 
-1. **CI dependency ordering:** `rps` PR #2912 requires `wsman-messages` #1397 to be merged and published first (bump `rps/package.json` version, remove local `npm link`) — CI compile fails against the currently published `wsman-messages` package until then.
-2. **Separate follow-up issue** (rpc-go, tracked against #2905): no `configure sync-clock` remote support existed before #1562; that gap is now closed by this stacked PR.
-3. Exact synchronized time value is not currently logged by RPS (only success/failure and the `401`/retry sequence are visible in logs) — could be added as a deliberate, sanitized debug log if needed later.
+1. **Separate follow-up issue** (rpc-go, tracked against #2905): no `configure sync-clock` remote support existed before #1562; that gap is now closed by this stacked PR.
+2. Exact synchronized time value is not currently logged by RPS (only success/failure and the `401`/retry sequence are visible in logs) — could be added as a deliberate, sanitized debug log if needed later.
 
 ---
 
@@ -156,7 +154,8 @@ Confirmed legacy `GetLowAccuracyTimeSynch`/`SetHighAccuracyTimeSynch` flow runs 
 
 - Parent issue: `device-management-toolkit/rps#2905`
 - `wsman-messages#1397`
-- `rpc-go#1560` (LMS availability detection)
+- `rpc-go#1560` (LMS availability detection) -- not needed, PR closed
 - `rpc-go#1561` (issue: remote sync-clock CLI gap)
 - `rpc-go#1562` (remote sync-clock CLI implementation)
+- `rps#2922`
 - `rps#2912` (sync-time branching + digest retry fix)
