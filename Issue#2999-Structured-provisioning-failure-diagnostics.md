@@ -98,8 +98,6 @@ All new fields are optional. The old fields are unchanged.
 ## Known Gaps / Follow-ups
 
 1. Failures that happen before the state machine starts (missing profile, wrong AMT password, DNS suffix mismatch) do not have a structured code yet.
-2. RPS keeps its own copy of the AMT return-value table until `wsman-messages#1468` is released.
-
 ---
 
 ## PR / Issue Links
