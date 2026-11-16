@@ -1,0 +1,111 @@
+# Structured Provisioning Failure Diagnostics
+
+## Summary
+
+When provisioning fails, RPS now tells `rpc-go` what went wrong: an error code, a short reason, which WSMAN call failed, and which state-machine step it failed in. The user can find the cause from the `rpc-go` output, without access to RPS server logs.
+
+**Parent issue:** `device-management-toolkit/rps#2999`
+
+**Repos changed:**
+
+| Repo | PR | Purpose |
+|---|---|---|
+| `rps` | #3028 | Error catalog: the list of error codes and their descriptions |
+| `rps` | #3029 | Shared helpers the state machines use to record a failure |
+| `rps` | #3030 | Activation and deactivation send the failure details |
+| `rps` | #3031 | Network, TLS, CIRA and other component results carry the code and step |
+| `rps` | #3032 | Maintenance and time sync send the failure details |
+| `rpc-go` | #1716 | Shows the failure details and returns a matching exit code |
+| `wsman-messages` | #1468 | Descriptions for AMT return values |
+
+---
+
+## Problem Statement
+
+Before this change, a failure reached `rpc-go` as a plain text line such as `Failed to add wireless profile`. The code returned by AMT was dropped, and the real cause (a timeout, a rejected request, a service error) stayed in the RPS logs. A user without those logs could not tell which call failed or why.
+
+---
+
+## High-Level Flow
+
+```mermaid
+flowchart TD
+    A[State machine step sends a WSMAN call] --> B{Did it work?}
+    B -- yes --> C[Go to the next step]
+    B -- no --> D[Record the failure:<br/>step, WSMAN call, AMT return value or error]
+    D --> E[Look up the error catalog<br/>to get a code and a reason]
+    E --> F{Does this failure stop the flow?}
+    F -- yes: activation, deactivation, maintenance --> G[Send 'error' message<br/>with an Error block]
+    F -- no: network, TLS, CIRA --> H[Carry on, then send 'success' message<br/>with the code on the failed component]
+    G --> I[rpc-go prints code, reason, call and step<br/>and exits with a failure code]
+    H --> I
+    E --> J[RPS writes one log line and one MQTT event<br/>with the same details]
+```
+
+---
+
+## What RPS Sends
+
+All new fields are optional. The old fields are unchanged.
+
+**When the whole flow fails**, the message has an `Error` block:
+
+```json
+"Error": {
+  "Code": "WSMAN_TIMEOUT",
+  "Component": "Activation",
+  "Step": "COMMIT_CHANGES",
+  "Reason": "Timed out waiting for a WSMAN response from AMT",
+  "WsmanCall": "AMT_SetupAndConfigurationService.CommitChanges"
+}
+```
+
+**When only one part fails** (for example a Wi-Fi profile), the flow continues and the details are on that component:
+
+```json
+"WirelessNetwork": {
+  "Result": "Failure",
+  "Details": "Failed to add corp-wifi",
+  "Code": "AMT_PT_UNSUPPORTED",
+  "Step": "ADD_WIFI_SETTINGS",
+  "AmtReturnValue": 2066
+}
+```
+
+### Error code families
+
+| Code starts with | Where the failure came from | Example |
+|---|---|---|
+| `AMT_PT_`, `CIM_RV_`, `IPS_RV_`, `AMT_WIFI_` | AMT answered with a non-zero return value | `AMT_PT_UNSUPPORTED` (2066) |
+| `WSMAN_` | The call did not complete: timeout, TLS tunnel, bad response, HTTP error | `WSMAN_TIMEOUT` |
+| `RPS_DB_`, `RPS_SECRETS_`, `RPS_MPS_`, `RPS_EA_` | A service that RPS depends on failed | `RPS_DB_PROFILE_NOT_FOUND` |
+| `RPS_CERT_`, `RPS_TLS_`, `RPS_CONFIG_` | Certificate, tunnel, or profile/domain problem | `RPS_CONFIG_INVALID_PROFILE` |
+
+---
+
+## One-liners
+
+- **Error catalog:** all codes and descriptions live in one file, `src/utils/errorCatalog.ts`. Adding a code is one new row; no state machine changes.
+- **Unknown AMT values:** never dropped. They are reported as `AMT_PT_UNKNOWN_<n>` with the raw number.
+- **Sensitive detail:** for `RPS_*` codes the underlying error text stays in the RPS log, because it can name internal hosts and paths.
+- **Logs match the client:** RPS writes one log line and one MQTT event per failure, with the same details that `rpc-go` receives.
+- **rpc-go exit codes:** 102 activation, 103 wired network, 104 CIRA, 105 TLS, 106 Wi-Fi, 107 AMT features.
+- **Behaviour change in rpc-go:** an activation that succeeds but has a failed network, TLS or CIRA step now exits with 103-106 instead of 0.
+- **Backward compatible:** older `rpc-go` ignores the new fields; newer `rpc-go` works with an older RPS that does not send them. The REST API is not changed.
+
+---
+
+## Known Gaps / Follow-ups
+
+1. Failures that happen before the state machine starts (missing profile, wrong AMT password, DNS suffix mismatch) do not have a structured code yet.
+2. RPS keeps its own copy of the AMT return-value table until `wsman-messages#1468` is released.
+
+---
+
+## PR / Issue Links
+
+- Parent issue: `device-management-toolkit/rps#2999`
+- `rps#3028`, `rps#3029`, `rps#3030`, `rps#3031`, `rps#3032` (stacked, merge in order)
+- `rpc-go#1716`
+- `wsman-messages#1468`
+- AMT return values: [Intel AMT Returned Numeric Values (PT_STATUS codes)](https://software.intel.com/sites/manageability/AMT_Implementation_and_Reference_Guide/WordDocuments/intelamtreturnednumericvaluesptstatuscodes.htm)
