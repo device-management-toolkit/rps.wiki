@@ -74,7 +74,7 @@ All new fields are optional. The old fields are unchanged.
 }
 ```
 
-The components are `Activation`, `WiredNetwork`, `WirelessNetwork`, `TLS`, `CIRAProxy` and `CIRAConnection`. Two more, `Features` (AMT features) and `Unconfiguration` (removing the old configuration), are sent only when that step failed.
+The components are `Activation`, `WiredNetwork`, `WirelessNetwork`, `TLS`, `CIRAProxy` and `CIRAConnection`. Three more are sent only when that step failed: `Network` (the shared network setup that runs before RPS knows which interfaces the device has), `Features` (AMT features) and `Unconfiguration` (removing the old configuration).
 
 ### Error code families
 
@@ -91,10 +91,11 @@ The components are `Activation`, `WiredNetwork`, `WirelessNetwork`, `TLS`, `CIRA
 
 - **Error catalog:** all codes and descriptions live in one file, `src/utils/errorCatalog.ts`. Adding a code is one new row; no state machine changes.
 - **Unknown AMT values:** never dropped. They are reported as `AMT_PT_UNKNOWN_<n>` with the raw number.
-- **Sensitive detail:** for `RPS_*` codes the underlying error text stays in the RPS log, because it can name internal hosts and paths.
+- **Sensitive detail:** for `RPS_*` codes the underlying error text and HTTP status stay in the RPS log. The text can name internal hosts and paths, and the status came from an internal service, not from AMT.
 - **Logs match the client:** RPS writes one log line and one MQTT event for the failure that ends a flow and for each failed component, with the same details that `rpc-go` receives.
-- **rpc-go exit codes:** `rpc-go` returns its existing exit codes, chosen from the failed component: 102 activation, 103 wired network, 104 CIRA, 105 TLS, 106 Wi-Fi, 107 AMT features, 114 unconfiguration. No new codes are added.
+- **rpc-go exit codes:** `rpc-go` returns its existing exit codes, chosen from the failed component: 102 activation, 103 network or wired network, 104 CIRA, 105 TLS, 106 Wi-Fi, 107 AMT features, 114 unconfiguration. No new codes are added.
 - **Behaviour change in rpc-go:** an activation that succeeds but has a failed network, TLS, CIRA, AMT features or unconfiguration step now exits with that step's code instead of 0.
+- **Errors always fail the run:** when RPS sends an `error` message, `rpc-go` exits non-zero even if the message has no `Error` block (an older RPS, or a failure raised before the state machine starts).
 - **Backward compatible:** older `rpc-go` ignores the new fields; newer `rpc-go` works with an older RPS that does not send them. The REST API is not changed.
 
 ---
