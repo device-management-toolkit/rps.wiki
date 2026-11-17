@@ -13,7 +13,7 @@ When provisioning fails, RPS now tells `rpc-go` what went wrong: an error code, 
 | `rps` | #3028 | Error catalog: the list of error codes and their descriptions |
 | `rps` | #3029 | Shared helpers the state machines use to record a failure |
 | `rps` | #3030 | Activation and deactivation send the failure details |
-| `rps` | #3031 | Network, TLS, CIRA and other component results carry the code and step |
+| `rps` | #3031 | Network, TLS, CIRA, AMT features and unconfiguration results carry the full failure details |
 | `rps` | #3032 | Maintenance and time sync send the failure details |
 | `rpc-go` | #1716 | Shows the failure details and returns a matching exit code |
 | `wsman-messages` | #1468 | Descriptions for AMT return values |
@@ -36,10 +36,10 @@ flowchart TD
     D --> E[Look up the error catalog<br/>to get a code and a reason]
     E --> F{Does this failure stop the flow?}
     F -- yes: activation, deactivation, maintenance --> G[Send 'error' message<br/>with an Error block]
-    F -- no: network, TLS, CIRA --> H[Carry on, then send 'success' message<br/>with the code on the failed component]
+    F -- no: network, TLS, CIRA,<br/>AMT features, unconfiguration --> H[Carry on, then send 'success' message<br/>with the details on the failed component]
     G --> I[rpc-go prints code, reason, call and step<br/>and exits with a failure code]
     H --> I
-    E --> J[RPS writes one log line and one MQTT event<br/>with the same details]
+    E --> J[RPS writes one log line and one MQTT event<br/>for each failure, with the same details]
 ```
 
 ---
@@ -60,7 +60,7 @@ All new fields are optional. The old fields are unchanged.
 }
 ```
 
-**When only one part fails** (for example a Wi-Fi profile), the flow continues and the details are on that component:
+**When only one part fails** (for example a Wi-Fi profile), the flow continues and the details are on that component. A failed component carries the same failure fields as the `Error` block:
 
 ```json
 "WirelessNetwork": {
@@ -68,9 +68,13 @@ All new fields are optional. The old fields are unchanged.
   "Details": "Failed to add corp-wifi",
   "Code": "AMT_PT_UNSUPPORTED",
   "Step": "ADD_WIFI_SETTINGS",
+  "Reason": "Operation or value is not supported by this AMT firmware",
+  "WsmanCall": "AMT_WiFiPortConfigurationService.AddWiFiSettings",
   "AmtReturnValue": 2066
 }
 ```
+
+The components are `Activation`, `WiredNetwork`, `WirelessNetwork`, `TLS`, `CIRAProxy` and `CIRAConnection`. Two more, `Features` (AMT features) and `Unconfiguration` (removing the old configuration), are sent only when that step failed.
 
 ### Error code families
 
@@ -88,9 +92,9 @@ All new fields are optional. The old fields are unchanged.
 - **Error catalog:** all codes and descriptions live in one file, `src/utils/errorCatalog.ts`. Adding a code is one new row; no state machine changes.
 - **Unknown AMT values:** never dropped. They are reported as `AMT_PT_UNKNOWN_<n>` with the raw number.
 - **Sensitive detail:** for `RPS_*` codes the underlying error text stays in the RPS log, because it can name internal hosts and paths.
-- **Logs match the client:** RPS writes one log line and one MQTT event per failure, with the same details that `rpc-go` receives.
-- **rpc-go exit codes:** 102 activation, 103 wired network, 104 CIRA, 105 TLS, 106 Wi-Fi, 107 AMT features.
-- **Behaviour change in rpc-go:** an activation that succeeds but has a failed network, TLS or CIRA step now exits with 103-106 instead of 0.
+- **Logs match the client:** RPS writes one log line and one MQTT event for the failure that ends a flow and for each failed component, with the same details that `rpc-go` receives.
+- **rpc-go exit codes:** `rpc-go` returns its existing exit codes, chosen from the failed component: 102 activation, 103 wired network, 104 CIRA, 105 TLS, 106 Wi-Fi, 107 AMT features, 114 unconfiguration. No new codes are added.
+- **Behaviour change in rpc-go:** an activation that succeeds but has a failed network, TLS, CIRA, AMT features or unconfiguration step now exits with that step's code instead of 0.
 - **Backward compatible:** older `rpc-go` ignores the new fields; newer `rpc-go` works with an older RPS that does not send them. The REST API is not changed.
 
 ---
