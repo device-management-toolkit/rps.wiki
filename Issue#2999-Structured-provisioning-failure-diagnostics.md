@@ -43,7 +43,9 @@ flowchart TD
     F -- no: network, TLS, CIRA,<br/>AMT features, unconfiguration --> H[Carry on, then send 'success' message<br/>with the details on the failed component]
     G --> I[rpc-go prints code, reason, call and step<br/>and exits with a failure code]
     H --> I
-    E -. also, on the server side .-> J[RPS records the failure for operators:<br/>one line in the RPS log and one MQTT event,<br/>with the same code, reason, call and step<br/>that rpc-go receives]
+    E -. also, on the server side .-> J["RPS writes one log line and one MQTT event<br/>for each failure"]
+    J --> K["WSMAN error (from AMT)<br/>codes starting with WSMAN_ or AMT_<br/><br/>Log and MQTT carry what rpc-go receives:<br/>code, reason, WSMAN call, step,<br/>AMT return value or HTTP status, error text"]
+    J --> L["RPS error (database, secrets, MPS, EA)<br/>codes starting with RPS_<br/><br/>rpc-go and MQTT get the code, reason and step.<br/>The internal error text and HTTP status<br/>are written to the RPS log only"]
 ```
 
 ---
