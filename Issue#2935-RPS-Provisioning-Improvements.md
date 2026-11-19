@@ -4,6 +4,16 @@
 
 These changes improve activation and reconfiguration performance, authentication recovery, and provisioning diagnostics.
 
+**Repos changed:**
+
+| Repo | PR | Purpose |
+| --- | --- | --- |
+| `rps` | [#3039](https://github.com/device-management-toolkit/rps/pull/3039) | Supports streamed TLS records and session-scoped tunnel recovery |
+| `rps` | [#3008](https://github.com/device-management-toolkit/rps/pull/3008) | Reuses verified TLS identities and avoids repeated provisioning work |
+| `rps` | [#3040](https://github.com/device-management-toolkit/rps/pull/3040) | Recovers from authentication challenges with bounded retries |
+| `rps` | [#3041](https://github.com/device-management-toolkit/rps/pull/3041) | Adds provisioning state and tunnel diagnostics |
+| `rpc-go` | [#1676](https://github.com/device-management-toolkit/rpc-go/pull/1676) | Streams TLS bytes immediately when RPS supports it, retaining buffered compatibility |
+
 ## Highlights
 
 ### Faster TLS communication
@@ -91,3 +101,9 @@ These changes improve activation and reconfiguration performance, authentication
 - Comparisons using the same RPS main build with existing and updated RPC-go completed on AMT 21 and AMT 16 with essentially unchanged timings. Immediate streaming gains require RPS streaming support; older RPS retains buffered forwarding.
 
 - Automated regression tests cover fragmented TLS records, stale sessions, response completion and interruption, read/write failures, certificate eligibility, shared validation inputs, and bounded authentication retries.
+
+## PR / Issue Links
+
+- Parent issue: [rps#2935](https://github.com/device-management-toolkit/rps/issues/2935).
+- RPS: [#3039](https://github.com/device-management-toolkit/rps/pull/3039), [#3008](https://github.com/device-management-toolkit/rps/pull/3008), [#3040](https://github.com/device-management-toolkit/rps/pull/3040), [#3041](https://github.com/device-management-toolkit/rps/pull/3041).
+- RPC-go: [#1676](https://github.com/device-management-toolkit/rpc-go/pull/1676).
