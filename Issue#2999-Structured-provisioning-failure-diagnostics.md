@@ -43,7 +43,7 @@ flowchart TD
     F -- no: network, TLS, CIRA,<br/>AMT features, unconfiguration --> H[Carry on, then send 'success' message<br/>with the details on the failed component]
     G --> I[rpc-go prints code, reason, call and step<br/>and exits with a failure code]
     H --> I
-    E --> J[RPS writes one log line and one MQTT event<br/>for each failure, with the same details]
+    E -. also, on the server side .-> J[RPS records the failure for operators:<br/>one line in the RPS log and one MQTT event,<br/>with the same code, reason, call and step<br/>that rpc-go receives]
 ```
 
 ---
