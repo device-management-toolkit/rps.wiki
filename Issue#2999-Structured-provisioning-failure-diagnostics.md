@@ -15,8 +15,12 @@ When provisioning fails, RPS now tells `rpc-go` what went wrong: an error code, 
 | `rps` | #3030 | Activation and deactivation send the failure details |
 | `rps` | #3031 | Network, TLS, CIRA, AMT features and unconfiguration results carry the full failure details |
 | `rps` | #3032 | Maintenance and time sync send the failure details |
+| `rps` | #3038 | AMT return values are reported with a named code and reason |
+| `rps` | #3043 | Bumps `wsman-messages` to 6.4.0, which #3038 needs |
 | `rpc-go` | #1716 | Shows the failure details and returns a matching exit code |
-| `wsman-messages` | #1468 | Names and descriptions for AMT return values (used by a follow-up, not by these PRs) |
+| `wsman-messages` | #1468 | Names and descriptions for AMT return values (released in 6.4.0, used by `rps` #3038) |
+
+The `rps` PRs #3028 to #3032 and #3038 are stacked; merge them in order.
 
 ---
 
@@ -66,11 +70,11 @@ All new fields are optional. The old fields are unchanged.
 "WirelessNetwork": {
   "Result": "Failure",
   "Details": "Failed to add corp-wifi",
-  "Code": "AMT_METHOD_FAILED",
+  "Code": "AMT_WIFI_NOT_SUPPORTED",
   "Step": "ADD_WIFI_SETTINGS",
-  "Reason": "AMT answered the request with a non-zero return value",
+  "Reason": "Wireless settings are not supported by this device",
   "WsmanCall": "AMT_WiFiPortConfigurationService.AddWiFiSettings",
-  "AmtReturnValue": 2066
+  "AmtReturnValue": 1
 }
 ```
 
@@ -80,7 +84,8 @@ The components are `Activation`, `WiredNetwork`, `WirelessNetwork`, `TLS`, `CIRA
 
 | Code starts with | Where the failure came from | Example |
 |---|---|---|
-| `AMT_METHOD_FAILED` | AMT answered with a non-zero return value; the number is in `AmtReturnValue` | `AMT_METHOD_FAILED` (2066) |
+| `AMT_`, `IPS_RV_`, `CIM_RV_` | AMT answered with a non-zero return value that the `wsman-messages` table for that method lists; the number is also in `AmtReturnValue` | `AMT_WIFI_NOT_SUPPORTED` (1) |
+| `AMT_METHOD_FAILED` | AMT answered with a non-zero return value the table does not list; the number is in `AmtReturnValue` | `AMT_METHOD_FAILED` (2066) |
 | `WSMAN_` | The call did not complete: timeout, TLS tunnel, bad response, HTTP error | `WSMAN_TIMEOUT` |
 | `RPS_DB_`, `RPS_SECRETS_`, `RPS_MPS_`, `RPS_EA_` | A service that RPS depends on failed | `RPS_DB_PROFILE_NOT_FOUND` |
 | `RPS_CERT_`, `RPS_TLS_`, `RPS_CONFIG_` | Certificate, tunnel, or profile/domain problem | `RPS_CONFIG_INVALID_PROFILE` |
@@ -90,7 +95,7 @@ The components are `Activation`, `WiredNetwork`, `WirelessNetwork`, `TLS`, `CIRA
 ## One-liners
 
 - **Error catalog:** all codes and descriptions live in one file, `src/utils/errorCatalog.ts`. Adding a code is one new row; no state machine changes.
-- **AMT return values:** never dropped and not decoded. The raw number is sent in `AmtReturnValue` with the WSMAN call that returned it. If the step has its own code (for example `RPS_ACTIVATION_FAILED`), that code is kept; otherwise the code is `AMT_METHOD_FAILED`.
+- **AMT return values:** never dropped. The raw number is always sent in `AmtReturnValue` with the WSMAN call that returned it. When the `wsman-messages` table for that method lists the value, the code and reason name it (for example `IPS_RV_AUTHENTICATION_FAILED`). When it does not, the step's own code is kept (for example `RPS_ACTIVATION_FAILED`), or `AMT_METHOD_FAILED` if the step has none. RPS keeps no copy of the tables.
 - **Sensitive detail:** for `RPS_*` codes the underlying error text and HTTP status stay in the RPS log. The text can name internal hosts and paths, and the status came from an internal service, not from AMT.
 - **Logs match the client:** RPS writes one log line and one MQTT event for the failure that ends a flow and for each failed component, with the same details that `rpc-go` receives.
 - **rpc-go exit codes:** `rpc-go` returns its existing exit codes, chosen from the failed component: 102 activation, 103 network or wired network, 104 CIRA, 105 TLS, 106 Wi-Fi, 107 AMT features, 114 unconfiguration. No new codes are added.
@@ -103,14 +108,3 @@ The components are `Activation`, `WiredNetwork`, `WirelessNetwork`, `TLS`, `CIRA
 ## Known Gaps / Follow-ups
 
 1. Failures that happen before the state machine starts (missing profile, wrong AMT password, DNS suffix mismatch) do not have a structured code yet.
-2. AMT return values are sent as raw numbers. Names such as "invalid parameter" will come from `wsman-messages#1468` in a follow-up once it is released.
-
----
-
-## PR / Issue Links
-
-- Parent issue: `device-management-toolkit/rps#2999`
-- `rps#3028`, `rps#3029`, `rps#3030`, `rps#3031`, `rps#3032` (stacked, merge in order)
-- `rpc-go#1716`
-- `wsman-messages#1468`
-- AMT return values: [Intel AMT Returned Numeric Values (PT_STATUS codes)](https://software.intel.com/sites/manageability/AMT_Implementation_and_Reference_Guide/WordDocuments/intelamtreturnednumericvaluesptstatuscodes.htm)
