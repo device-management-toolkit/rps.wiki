@@ -99,9 +99,9 @@ The components are `Activation`, `WiredNetwork`, `WirelessNetwork`, `TLS`, `CIRA
 - **AMT return values:** never dropped. The raw number is always sent in `AmtReturnValue` with the WSMAN call that returned it. When the `wsman-messages` table for that method lists the value, the code and reason name it (for example `IPS_RV_AUTHENTICATION_FAILED`). When it does not, the step's own code is kept (for example `RPS_ACTIVATION_FAILED`), or `AMT_METHOD_FAILED` if the step has none. RPS keeps no copy of the tables.
 - **Sensitive detail:** for `RPS_*` codes the underlying error text and HTTP status stay in the RPS log. The text can name internal hosts and paths, and the status came from an internal service, not from AMT.
 - **Logs match the client:** RPS writes one log line and one MQTT event for the failure that ends a flow and for each failed component, with the same details that `rpc-go` receives.
-- **rpc-go exit codes:** `rpc-go` returns its existing exit codes, chosen from the failed component: 102 activation, 103 network or wired network, 104 CIRA, 105 TLS, 106 Wi-Fi, 107 AMT features, 114 unconfiguration. No new codes are added.
+- **rpc-go exit codes:** `rpc-go` returns its existing exit codes, chosen from the failed component: 102 activation, 103 shared network setup, 137 wired network, 106 Wi-Fi, 104 CIRA, 105 TLS, 107 AMT features, 114 unconfiguration. Wired and Wi-Fi use the same codes as local mode. No new codes are added.
 - **Behaviour change in rpc-go:** an activation that succeeds but has a failed network, TLS, CIRA, AMT features or unconfiguration step now exits with that step's code instead of 0.
-- **Errors always fail the run:** when RPS sends an `error` message, `rpc-go` exits non-zero even if the message has no `Error` block (an older RPS, or a failure raised before the state machine starts).
+- **Errors always fail the run:** when RPS sends an `error` message, `rpc-go` exits non-zero even if the message has no `Error` block (an older RPS, or a failure raised before the state machine starts). A session that ends before RPS reports a result (RPS goes away, the run is interrupted, the LMS connection fails) also exits non-zero.
 - **Backward compatible:** older `rpc-go` ignores the new fields; newer `rpc-go` works with an older RPS that does not send them. The REST API is not changed.
 
 ---
